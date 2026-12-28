@@ -4,7 +4,7 @@ import math
 
 import pygame
 
-from .. import config, render, sprites
+from .. import config, render, sprites, web
 from ..config import px
 from ..coords import Viewport
 from ..data import SHIPS
@@ -50,6 +50,13 @@ class MenuScene(Scene):
                                           font_size=16)
         self.settings_button = Button((config.WINDOW_W - px(180), px(20), px(160), px(40)), "Settings",
                                       style="plain", font_size=16)
+        self.web = web.is_web()
+        if self.web:
+            # Raw TCP (LAN Match), tab closing (Quit) and Supabase cloud
+            # (Login) are not available in a browser tab.
+            self.lan_button.enabled = False
+            self.quit_button.enabled = False
+            self.login_menu_button.enabled = False
         self.t = 0.0
 
     def _make_swirl(self):
@@ -71,14 +78,14 @@ class MenuScene(Scene):
                 return
             from .levels import LevelSelectScene
             self.manager.switch(LevelSelectScene(self.manager))
-        elif self.quit_button.handle_event(event) == "click":
+        elif not self.web and self.quit_button.handle_event(event) == "click":
             self.audio.play("click")
             self.manager.quit()
-        elif self.lan_button.handle_event(event) == "click":
+        elif not self.web and self.lan_button.handle_event(event) == "click":
             self.audio.play("click")
             from .versus_lobby import VersusLobbyScene
             self.manager.switch(VersusLobbyScene(self.manager))
-        elif self.login_menu_button.handle_event(event) == "click":
+        elif not self.web and self.login_menu_button.handle_event(event) == "click":
             self.audio.play("click")
             account = self.manager.account
             if account is not None and account.is_authenticated():
@@ -99,7 +106,7 @@ class MenuScene(Scene):
             self.audio.play("click")
             from .settings import SettingsScene
             self.manager.switch(SettingsScene(self.manager))
-        elif event.type == pygame.KEYDOWN and event.key == pygame.K_l:
+        elif event.type == pygame.KEYDOWN and event.key == pygame.K_l and not self.web:
             self.audio.play("click")
             account = self.manager.account
             if account is not None and account.is_authenticated():
@@ -127,8 +134,9 @@ class MenuScene(Scene):
                       kind="bold", anchor="center")
         draw_text(surface, TAGLINE, (config.WINDOW_W // 2, px(TAGLINE_Y)), 22, config.ACCENT, anchor="center")
         self.start_button.draw(surface)
-        self.lan_button.draw(surface)
-        self.quit_button.draw(surface)
+        if not self.web:
+            self.lan_button.draw(surface)
+            self.quit_button.draw(surface)
         account = self.manager.account
         if account is not None and account.is_authenticated():
             self.login_menu_button.label = "Account"
@@ -136,7 +144,8 @@ class MenuScene(Scene):
             self.login_menu_button.label = "Login"
         if account is not None:
             self.login_menu_button.enabled = not account.is_busy
-        self.login_menu_button.draw(surface)
+        if not self.web:
+            self.login_menu_button.draw(surface)
         self.replay_button.draw(surface)
         self.achievements_button.draw(surface)
         self.settings_button.draw(surface)
@@ -145,5 +154,7 @@ class MenuScene(Scene):
             s = self.session
             draw_text(surface, verbatim_or(s.display_name, "—"),
                       (config.WINDOW_W - px(10), px(68)), 13, config.TEXT_DIM, anchor="midright")
-        draw_text(surface, "Enter: launch   L: login/account   Ctrl+M: mute",
+        hint = ("Enter: launch   Ctrl+M: mute   (Web edition: local saves)"
+                if self.web else "Enter: launch   L: login/account   Ctrl+M: mute")
+        draw_text(surface, hint,
                   (config.WINDOW_W // 2, config.WINDOW_H - px(26)), 14, config.TEXT_FAINT, anchor="center")
