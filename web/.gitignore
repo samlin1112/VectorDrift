@@ -1,0 +1,7 @@
+# Staged copies created by tools/build_web.py
+/app_main.py
+/favicon.png
+/assets/
+/vector_drift/
+/build/
+/__pycache__/
