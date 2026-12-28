@@ -7,7 +7,10 @@ smoothscaled down, so edges stay soft instead of pixelated.
 import math
 import random
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:  # pygbag's WASM Python does not ship numpy
+    np = None
 import pygame
 
 from . import config
@@ -133,6 +136,17 @@ def soft_glow(radius, color, max_alpha=255, extent=2.0, power=2.2):
     radius = max(float(radius), 0.5)        # zoomed far out a glow can shrink to nothing
     size = max(2, int(2 * radius * extent))
     c = (size - 1) / 2
+    if np is None:
+        # Web fallback: layered circles drawn at C speed, no numpy required.
+        surf = pygame.Surface((size, size), pygame.SRCALPHA)
+        steps = max(8, min(48, size // 2))
+        max_r = radius * extent
+        for step in range(steps, 0, -1):
+            frac = step / steps
+            alpha = (1.0 - frac) ** power * max_alpha
+            if alpha >= 1:
+                pygame.draw.circle(surf, (*color, int(alpha)), (c, c), max_r * frac)
+        return surf
     yy, xx = np.mgrid[0:size, 0:size]
     d = np.hypot(xx - c, yy - c) / (radius * extent)
     alpha = np.clip(1.0 - d, 0.0, 1.0) ** power * max_alpha
@@ -149,19 +163,43 @@ def make_space_background(size, seed=7, star_count=150):
 
     # Gradient + nebula computed at quarter resolution, then smoothscaled up.
     sw, sh = max(1, w // 4), max(1, h // 4)
-    yy, xx = np.mgrid[0:sh, 0:sw].astype(np.float32)
-    top, bottom = np.array((16, 22, 50), np.float32), np.array((7, 10, 26), np.float32)
-    img = top + (bottom - top) * (yy / max(1, sh - 1))[..., None]
+    top, bottom = (16, 22, 50), (7, 10, 26)
     palette = [(110, 70, 190), (40, 130, 170), (170, 70, 150), (60, 90, 200)]
-    for _ in range(7):
-        color = np.array(rng.choice(palette), np.float32)
-        cx, cy = rng.uniform(0, sw), rng.uniform(0, sh)
-        sigma = rng.uniform(0.10, 0.22) * sh
-        strength = rng.uniform(0.18, 0.32)
-        blob = np.exp(-((xx - cx) ** 2 + (yy - cy) ** 2) / (2 * sigma ** 2))
-        img += (color - img) * (blob * strength)[..., None]
-    small = pygame.surfarray.make_surface(np.clip(img, 0, 255).astype(np.uint8).transpose(1, 0, 2))
-    surf = pygame.transform.smoothscale(small, size)
+    if np is None:
+        # Web fallback: row gradient + concentric nebula rings, no numpy.
+        small = pygame.Surface((sw, sh))
+        for y in range(sh):
+            t = y / max(1, sh - 1)
+            small.fill(tuple(round(a + (b - a) * t) for a, b in zip(top, bottom)),
+                       (0, y, sw, 1))
+        for _ in range(7):
+            color = rng.choice(palette)
+            cx, cy = rng.uniform(0, sw), rng.uniform(0, sh)
+            sigma = rng.uniform(0.10, 0.22) * sh
+            strength = rng.uniform(0.18, 0.32)
+            base = tuple(round(a + (b - a) * (cy / max(1, sh - 1)))
+                         for a, b in zip(top, bottom))
+            for step in range(14, -1, -1):
+                rr = (step / 14) * sigma * 2.6
+                k = strength * math.exp(-(rr * rr) / (2 * sigma * sigma))
+                pygame.draw.circle(small,
+                                   tuple(round(b + (c - b) * k) for b, c in zip(base, color)),
+                                   (cx, cy), rr)
+        surf = pygame.transform.smoothscale(small, size)
+    else:
+        yy, xx = np.mgrid[0:sh, 0:sw].astype(np.float32)
+        top = np.array(top, np.float32)
+        bottom = np.array(bottom, np.float32)
+        img = top + (bottom - top) * (yy / max(1, sh - 1))[..., None]
+        for _ in range(7):
+            color = np.array(rng.choice(palette), np.float32)
+            cx, cy = rng.uniform(0, sw), rng.uniform(0, sh)
+            sigma = rng.uniform(0.10, 0.22) * sh
+            strength = rng.uniform(0.18, 0.32)
+            blob = np.exp(-((xx - cx) ** 2 + (yy - cy) ** 2) / (2 * sigma ** 2))
+            img += (color - img) * (blob * strength)[..., None]
+        small = pygame.surfarray.make_surface(np.clip(img, 0, 255).astype(np.uint8).transpose(1, 0, 2))
+        surf = pygame.transform.smoothscale(small, size)
 
     for _ in range(star_count):
         x, y = rng.uniform(0, w), rng.uniform(0, h)

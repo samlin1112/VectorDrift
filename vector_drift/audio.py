@@ -4,7 +4,7 @@ Missing files (or no audio device) simply mean silence for that slot.
 See assets/README.md for the slot list.
 """
 
-import wave
+import struct
 
 import pygame
 
@@ -44,6 +44,28 @@ def _find(folder, name):
         if path.exists():
             return path
     return None
+
+
+def _wav_duration(path):
+    """Duration of a PCM WAV from its header, or None if it is not plain PCM.
+
+    Avoids importing the ``wave`` stdlib module, which pygbag's WASM runtime
+    does not ship.
+    """
+    try:
+        with open(path, "rb") as handle:
+            header = handle.read(44)
+        if len(header) < 44 or header[:4] != b"RIFF" or header[8:12] != b"WAVE":
+            return None
+        channels, rate = struct.unpack_from("<HI", header, 22)
+        bits = struct.unpack_from("<H", header, 34)[0]
+        data_size = struct.unpack_from("<I", header, 40)[0]
+        frame_size = channels * bits // 8
+        if rate <= 0 or frame_size <= 0:
+            return None
+        return data_size / frame_size / rate
+    except (OSError, struct.error, ValueError):
+        return None
 
 
 class SoundBank:
@@ -147,12 +169,10 @@ class SoundBank:
         if name not in self._durations:
             path = self.music_paths[name]
             try:
-                if path.suffix.lower() == ".wav":
-                    with wave.open(str(path), "rb") as wav:
-                        duration = wav.getnframes() / wav.getframerate()
-                else:
+                duration = _wav_duration(path) if path.suffix.lower() == ".wav" else None
+                if duration is None:
                     duration = pygame.mixer.Sound(str(path)).get_length()
-            except (OSError, EOFError, wave.Error, pygame.error):
+            except (OSError, EOFError, pygame.error):
                 duration = 0.0
             self._durations[name] = duration
         duration = self._durations[name]

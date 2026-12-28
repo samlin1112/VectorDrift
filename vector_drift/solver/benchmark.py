@@ -19,7 +19,11 @@ Pure PSO is the baseline; later models are compared against these numbers.
 from __future__ import annotations
 
 import json
-import statistics
+import math
+try:
+    import statistics
+except ImportError:  # pygbag's WASM Python omits the statistics stdlib module
+    statistics = None
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -27,6 +31,16 @@ from ..data import LevelSpec, section_count, section_level
 from ..level_presets import RANDOM_LEVEL_ID, get_preset, is_dynamic_level
 from ..random_level import generate_random_level
 from .interface import Solver
+
+
+def _pstdev(values: list[float]) -> float:
+    """Population standard deviation (statistics.pstdev, with a WASM fallback)."""
+    if not values:
+        return 0.0
+    if statistics is not None:
+        return statistics.pstdev(values)
+    mean = sum(values) / len(values)
+    return math.sqrt(sum((v - mean) ** 2 for v in values) / len(values))
 
 
 @dataclass
@@ -69,11 +83,8 @@ class BenchmarkResult:
             "mean_params": self.mean_params,
             "time_budget_s": self.time_budget_s,
             "comparable": self.time_budget_s is None,
-            "stability_success_rate_std": (
-                statistics.pstdev(
-                    [1.0 if c["success"] else 0.0 for c in self.per_case]
-                )
-                if self.per_case else 0.0
+            "stability_success_rate_std": _pstdev(
+                [1.0 if c["success"] else 0.0 for c in self.per_case]
             ),
             "per_case": self.per_case,
         }

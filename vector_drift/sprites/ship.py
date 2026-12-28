@@ -130,9 +130,16 @@ def draw_ship(surface, center, heading, size, ship, grey=False):
 
 def _used_life_image(img):
     grey = pygame.transform.grayscale(img)
-    level = pygame.surfarray.array3d(grey)[..., 0]
-    opaque = pygame.surfarray.array_alpha(grey) > 128
-    mean = float(level[opaque].mean()) if opaque.any() else 0.0
+    try:
+        import pygame.surfarray as surfarray
+        level = surfarray.array3d(grey)[..., 0]
+        opaque = surfarray.array_alpha(grey) > 128
+        mean = float(level[opaque].mean()) if opaque.any() else 0.0
+    except (ImportError, NotImplementedError):
+        # pygbag's WASM runtime has no numpy/surfarray; read raw RGBA bytes.
+        raw = pygame.image.tostring(grey, "RGBA")
+        values = [r for r, a in zip(raw[0::4], raw[3::4]) if a > 128]
+        mean = sum(values) / len(values) if values else 0.0
     if mean > USED_LIFE_BRIGHTNESS:
         k = round(256 * USED_LIFE_BRIGHTNESS / mean)
         grey.fill((k, k, k), special_flags=pygame.BLEND_RGB_MULT)
