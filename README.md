@@ -66,6 +66,7 @@ Plain English: "wherever the ship is, push it back toward the centre." That is a
 - [Replays](#replays)
 - [Story, Music and Art](#story-music-and-art)
 - [Run the Game](#run-the-game)
+- [Downloadable Windows Build](#downloadable-windows-build)
 - [Controls](#controls)
 - [Settings and Languages](#settings-and-languages)
 - [Optional Supabase Setup](#optional-supabase-setup)
@@ -515,6 +516,22 @@ The game is designed around a 1280 × 720 logical canvas. By default it opens a 
 | `SDL_VIDEODRIVER=dummy` | Headless mode for automated tests; no window is opened. |
 
 Display mode, display size (75%, 90%, 100%), music, sound and key bindings are also editable in the in-game Settings screen and saved under `~/.vector_drift/`.
+
+## Downloadable Windows Build
+
+Players can run the game without Python: build a portable zip with PyInstaller:
+
+```bash
+python -m pip install pyinstaller
+python tools/build_windows.py        # -> dist/VectorDrift-Windows.zip (~93 MB)
+```
+
+Extract the zip anywhere and double-click `VectorDrift.exe`. `README.txt` inside the zip has the quick controls, and all progress is saved in `~/.vector_drift` as usual. Pass `--console` to keep a console window for debugging startup errors.
+
+**Publishing the download:**
+
+- **GitHub Releases:** push a version tag such as `v1.0.0`; `.github/workflows/release-windows.yml` builds the zip on a Windows runner and attaches it to the Release.
+- **itch.io (Downloadable):** create a page with **Kind of project = Downloadable**, then upload the zip to a `windows` channel (web UI, or `butler push dist/VectorDrift-Windows.zip <user>/<game>:windows --userversion 1.0.0`). Tick the **Windows** platform tag on *Edit game*. To automate it from the same workflow, add a `BUTLER_API_KEY` repository secret and an `ITCH_TARGET` repository variable (e.g. `yourname/vector-drift`); butler auto-unzips the single zip so future releases upload only the diff.
 
 ## Controls
 
