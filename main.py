@@ -382,8 +382,8 @@ class LiveResizeLink:
         self._drop()
 
 
-def run_loop(manager, game_display, clock, fps):
-    """Run frames until the game quits.
+def frame_one(manager, game_display, clock, fps, resize_events=None, sync_display=None):
+    """Run one frame; return False once the game has quit.
 
     A QUIT event already quit the scene (SceneManager.quit runs save_progress
     and the scene's on_exit), so the rest of that frame must not touch the
@@ -392,50 +392,59 @@ def run_loop(manager, game_display, clock, fps):
     import pygame
     from vector_drift.desktop import disable_ime
 
+    if resize_events is None:
+        resize_events = {pygame.VIDEORESIZE, pygame.WINDOWSIZECHANGED}
+    try:
+        dt = clock.tick(fps) / 1000.0
+        for event in pygame.event.get():
+            if event.type == pygame.WINDOWFOCUSGAINED:
+                disable_ime()          # keep the IME detached after alt-tab
+            if getattr(game_display, "resizable", False) and event.type in resize_events:
+                try:
+                    if game_display.resize():
+                        manager.screen = game_display.canvas
+                except (RuntimeError, ValueError):
+                    # Keep the current layout: a window that cannot be
+                    # resized must not end the game.
+                    log.warning("could not resize the window", exc_info=True)
+                continue
+            manager.handle_event(game_display.event(event))
+            if not manager.running:
+                return False
+        # A size change that came without an event (e.g. a DPI change in
+        # fullscreen) must not leave the target stale before drawing.
+        if sync_display is not None:
+            try:
+                if sync_display():
+                    manager.screen = game_display.canvas
+            except (RuntimeError, ValueError):
+                log.warning("could not sync the display", exc_info=True)
+        manager.update(dt)
+        manager.draw(game_display.canvas)
+        game_display.present()
+    except Exception:
+        # A scene bug must not kill the game: log it and quit cleanly
+        # (save_progress runs as part of the quit path).
+        log.exception("game loop stopped by an unexpected error")
+        try:
+            manager.quit()
+        except Exception:
+            pass
+        return False
+    return True
+
+
+def run_loop(manager, game_display, clock, fps):
+    """Run frames until the game quits."""
+    import pygame
+
     # A resizable window reports its new size as a legacy VIDEORESIZE event
     # and as WINDOWSIZECHANGED; either one re-lays the canvas out.
     resize_events = {pygame.VIDEORESIZE, pygame.WINDOWSIZECHANGED}
     sync_display = getattr(game_display, "sync", None)
 
     while manager.running:
-        try:
-            dt = clock.tick(fps) / 1000.0
-            for event in pygame.event.get():
-                if event.type == pygame.WINDOWFOCUSGAINED:
-                    disable_ime()          # keep the IME detached after alt-tab
-                if getattr(game_display, "resizable", False) and event.type in resize_events:
-                    try:
-                        if game_display.resize():
-                            manager.screen = game_display.canvas
-                    except (RuntimeError, ValueError):
-                        # Keep the current layout: a window that cannot be
-                        # resized must not end the game.
-                        log.warning("could not resize the window", exc_info=True)
-                    continue
-                manager.handle_event(game_display.event(event))
-                if not manager.running:
-                    break
-            if not manager.running:
-                break
-            # A size change that came without an event (e.g. a DPI change in
-            # fullscreen) must not leave the target stale before drawing.
-            if sync_display is not None:
-                try:
-                    if sync_display():
-                        manager.screen = game_display.canvas
-                except (RuntimeError, ValueError):
-                    log.warning("could not sync the display", exc_info=True)
-            manager.update(dt)
-            manager.draw(game_display.canvas)
-            game_display.present()
-        except Exception:
-            # A scene bug must not kill the game: log it and quit cleanly
-            # (save_progress runs as part of the quit path).
-            log.exception("game loop stopped by an unexpected error")
-            try:
-                manager.quit()
-            except Exception:
-                pass
+        if not frame_one(manager, game_display, clock, fps, resize_events, sync_display):
             break
 
 
@@ -477,7 +486,13 @@ def make_play_log(preferences):
     return PlayLog(folder / "play_log.jsonl", enabled=lambda: preferences.play_log)
 
 
-def main():
+def setup_game(allow_account=True):
+    """Initialize display, audio, profile and scene manager; return them.
+
+    Shared by the desktop entry point and the browser (pygbag) entry point so
+    both run the exact same game setup.  Raises RuntimeError when no display
+    can be opened.
+    """
     import pygame
     from vector_drift import config
     from vector_drift.audio import SoundBank
@@ -499,10 +514,7 @@ def main():
     except (RuntimeError, ValueError) as exc:
         # A window that cannot be opened is a setup problem, not a crash:
         # explain it instead of dumping a traceback on the player.
-        print(f"[ERROR] {exc}", file=sys.stderr)
-        print("[ERROR] Try VECTOR_DRIFT_WINDOWED=1, or a smaller "
-              "VECTOR_DRIFT_SCALE, and start the game again.", file=sys.stderr)
-        return 1
+        raise RuntimeError(str(exc)) from exc
     pygame.display.set_caption(config.TITLE)
     pygame.key.set_repeat(400, 35)
     disable_ime()
@@ -511,13 +523,14 @@ def main():
     audio = SoundBank()
     audio.apply_preferences(preferences)
 
-    try:
-        from vector_drift.account import AccountManager
-        account_manager = AccountManager()
-    except Exception:  # noqa: BLE001 - the account subsystem is optional
-        # Missing cloud packages must not stop the game: run as a guest.
-        log.warning("account subsystem unavailable; running in guest mode", exc_info=True)
-        account_manager = None
+    account_manager = None
+    if allow_account:
+        try:
+            from vector_drift.account import AccountManager
+            account_manager = AccountManager()
+        except Exception:  # noqa: BLE001 - the account subsystem is optional
+            # Missing cloud packages must not stop the game: run as a guest.
+            log.warning("account subsystem unavailable; running in guest mode", exc_info=True)
     manager = SceneManager(audio, account_manager=account_manager, preferences=preferences,
                            play_log=make_play_log(preferences))
     manager.log("app_start")
@@ -569,7 +582,19 @@ def main():
         account_manager.restore_session_async(on_success=_on_restored, on_error=lambda _e: None)
 
     manager.switch(MenuScene(manager))
-    run_loop(manager, game_display, clock, config.FPS)
+    return manager, game_display, clock, config.FPS
+
+
+def main():
+    import pygame
+    try:
+        manager, game_display, clock, fps = setup_game()
+    except RuntimeError as exc:
+        print(f"[ERROR] {exc}", file=sys.stderr)
+        print("[ERROR] Try VECTOR_DRIFT_WINDOWED=1, or a smaller "
+              "VECTOR_DRIFT_SCALE, and start the game again.", file=sys.stderr)
+        return 1
+    run_loop(manager, game_display, clock, fps)
     manager.live_resize.close()
     pygame.quit()
     return 0
