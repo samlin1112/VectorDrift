@@ -18,7 +18,7 @@ This is not a demo of a programming exercise. It is a complete, playable game bu
 | **You do** | Write force-field formulas; the ship obeys them exactly |
 | **Goal** | Guide the ship from its launch pad to the target planet before time runs out |
 | **Built with** | Python 3.11–3.14, pygame (pygame-ce on 3.14), NumPy; optional Supabase cloud backend |
-| **Platforms** | Windows, macOS, Linux — one-click launchers included |
+| **Platforms** | Windows, macOS, Linux — one-click launchers included; browser via WebAssembly (GitHub Pages) |
 | **Languages** | English, 繁體中文, 日本語, 한국어 |
 | **Scale** | 30 campaign levels + endless generated maps + a new daily map every day |
 
@@ -66,6 +66,7 @@ Plain English: "wherever the ship is, push it back toward the centre." That is a
 - [Replays](#replays)
 - [Story, Music and Art](#story-music-and-art)
 - [Run the Game](#run-the-game)
+- [Web Version (GitHub Pages)](#web-version-github-pages)
 - [Controls](#controls)
 - [Settings and Languages](#settings-and-languages)
 - [Optional Supabase Setup](#optional-supabase-setup)
@@ -516,6 +517,29 @@ The game is designed around a 1280 × 720 logical canvas. By default it opens a 
 
 Display mode, display size (75%, 90%, 100%), music, sound and key bindings are also editable in the in-game Settings screen and saved under `~/.vector_drift/`.
 
+## Web Version (GitHub Pages)
+
+The complete game also runs in a browser, compiled to WebAssembly with **pygbag** (CPython + pygame-ce). Players just open a URL — no installation and no account.
+
+**Publish to a public URL:**
+
+1. Push this repository to GitHub on `main`.
+2. In the repository's **Settings → Pages → Build and deployment → Source**, select **GitHub Actions**.
+3. `.github/workflows/deploy-web.yml` builds `web-build/` and deploys it automatically on every push. The game is then at `https://<username>.github.io/<repository>/` (a custom domain also works).
+
+**Build and play locally:**
+
+```bash
+python -m pip install pygbag
+python tools/build_web.py --serve      # http://localhost:8000/
+```
+
+Windows: double-click **`run-web.bat`**. macOS/Linux: run **`sh run-web.sh`**. `tools/build_web.py` stages `main.py`, `vector_drift/` and `assets/` into `web/`, runs pygbag, and checks the generated `web-build/`.
+
+The browser build includes the 30 campaign levels, the formula and Blocks editors, trajectory preview, Daily Challenge, Random Drift, shop, achievements, check-in and chests, replays, tutorials and the custom level editor. Saves and settings are stored in the browser's `localStorage` and survive a reload.
+
+**Browser-specific differences:** LAN Match (raw TCP sockets) and Supabase cloud / Community (blocking network calls) are unavailable, so the web edition is a local guest profile; the offline AI solver uses a smaller search budget to keep the tab responsive; sound starts after the first click or tap; the first load downloads the ~80 MB bundle and runtime, then uses the browser cache.
+
 ## Controls
 
 ### Main menu and navigation
@@ -646,6 +670,10 @@ Apply `docs/supabase_schema.sql` in your Supabase project first; it defines the 
 VectorDrift/
 ├── main.py                     Entry point: display, audio, scene manager, game loop
 ├── run.bat / run.sh / run.command   One-click launchers for each platform
+├── run-web.bat / run-web.sh    Build and serve the browser version locally
+├── web/                        Browser entry point and pygbag staging folder
+├── tools/build_web.py          Stages, builds and checks the WebAssembly bundle
+├── .github/workflows/deploy-web.yml   Publishes web-build/ to GitHub Pages
 ├── requirements.txt            Runtime dependencies
 ├── requirements-dev.txt        Runtime dependencies plus pytest and pytest-xdist
 ├── pyproject.toml              Package metadata, pytest and ruff settings
@@ -666,7 +694,7 @@ VectorDrift/
 │   ├── fast_flight.py          Flies many force fields at once for that check
 │   ├── daily_report.py         Template mix and timing of either daily generator version
 │   └── play_report.py          Summarizes the local play log
-├── tests/                      326 test modules + conftest, 7,749 collected tests
+├── tests/                      327 test modules + conftest, 7,753 collected tests
 └── vector_drift/
     ├── config.py               Layout, physics, economy and daily constants
     ├── expr_lexer/parser/grammar/evaluator/registry.py   The formula language
@@ -701,7 +729,7 @@ python -m pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-The suite contains 326 test modules plus a shared conftest; `pytest` collects 7,749 test cases covering the expression parser, physics outcomes and edge cases, collision geometry, generated levels and their validator, public-level validation, the solver, accounts and cloud sync, replays, the daily generator and calendar, XP and coins, achievements, i18n with verbatim player text, every scene, and the README itself. `pytest-xdist` is included for parallel runs (`pytest -n auto`), which is how CI runs the suite.
+The suite contains 327 test modules plus a shared conftest; `pytest` collects 7,753 test cases covering the expression parser, physics outcomes and edge cases, collision geometry, generated levels and their validator, public-level validation, the solver, accounts and cloud sync, replays, the daily generator and calendar, XP and coins, achievements, i18n with verbatim player text, every scene, and the README itself. `pytest-xdist` is included for parallel runs (`pytest -n auto`), which is how CI runs the suite.
 
 To extend the game: add fixed levels to `data_levels.py`; add a random difficulty in `level_presets.py`; add a pickup with one effect function, one renderer and one placement rule; add a solver template to `solver/templates.py`; add a translation in `translations.py` (and the Japanese/Korean catalogues); add art or audio to `assets/` using the slot names documented in the asset READMEs. Each of these is designed as a registry or a data table, so new content does not require rewriting the game loop.
 
