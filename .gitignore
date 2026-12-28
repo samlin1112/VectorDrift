@@ -224,3 +224,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Generated browser bundle (rebuilt by tools/build_web.py and GitHub Actions)
+/web-build/
